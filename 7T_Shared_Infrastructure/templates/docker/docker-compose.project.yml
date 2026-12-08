@@ -1,0 +1,21 @@
+name: example-project
+
+services:
+  api:
+    build: { context: ./backend, dockerfile: Dockerfile }
+    env_file: .env
+    networks: [default, shared-core]
+    ports: ["<PROJECT_API_PORT>:8000"]
+
+  worker:
+    build: { context: ./backend, dockerfile: Dockerfile }
+    command: python -m app.infrastructure.temporal.worker
+    env_file: .env
+    networks: [default, shared-core]
+
+networks:
+  default:
+    name: <project>_default
+  shared-core:
+    name: 7t_shared_core
+    external: true

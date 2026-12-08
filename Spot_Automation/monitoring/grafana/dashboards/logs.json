@@ -1,0 +1,22 @@
+{
+  "uid": "spot-automation-logs",
+  "title": "Crypto Container Logs",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Application and Monitoring Logs",
+      "type": "logs",
+      "datasource": {"type": "loki", "uid": "loki"},
+      "gridPos": {"h": 16, "w": 24, "x": 0, "y": 0},
+      "targets": [
+        {
+          "expr": "{compose_project=~\"spot-automation|spot-automation-monitoring\"}",
+          "refId": "A"
+        }
+      ]
+    }
+  ],
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s"
+}

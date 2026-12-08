@@ -1,0 +1,91 @@
+name: 7t-shared
+
+services:
+  shared-postgres:
+    image: postgres:16-alpine
+    container_name: 7t-shared-postgres
+    environment:
+      POSTGRES_DB: ${SHARED_POSTGRES_DB:-shared_registry}
+      POSTGRES_USER: ${SHARED_POSTGRES_USER:-shared_admin}
+      POSTGRES_PASSWORD: ${SHARED_POSTGRES_PASSWORD:?set SHARED_POSTGRES_PASSWORD in env/shared/.env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "${SHARED_POSTGRES_HOST:-127.0.0.1}:${SHARED_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SHARED_POSTGRES_USER:-shared_admin} -d ${SHARED_POSTGRES_DB:-shared_registry}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [shared-core]
+
+  shared-redis:
+    image: redis:7-alpine
+    container_name: 7t-shared-redis
+    command: ["/usr/local/etc/redis/entrypoint.sh"]
+    ports:
+      - "${SHARED_REDIS_HOST:-127.0.0.1}:${SHARED_REDIS_PORT:-56379}:6379"
+    volumes:
+      - redis_data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./redis/entrypoint.sh:/usr/local/etc/redis/entrypoint.sh:ro
+    environment:
+      SHARED_REDIS_PASSWORD: ${SHARED_REDIS_PASSWORD:?set SHARED_REDIS_PASSWORD in env/shared/.env}
+      REDIS_PROJECT_USERS: ${REDIS_PROJECT_USERS:-}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${SHARED_REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [shared-core]
+
+  shared-temporal:
+    image: temporalio/auto-setup:1.25.2
+    container_name: 7t-shared-temporal
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${SHARED_POSTGRES_USER:-shared_admin}
+      POSTGRES_PWD: ${SHARED_POSTGRES_PASSWORD:?set SHARED_POSTGRES_PASSWORD in env/shared/.env}
+      POSTGRES_SEEDS: shared-postgres
+    ports:
+      - "${SHARED_TEMPORAL_HOST:-127.0.0.1}:${SHARED_TEMPORAL_PORT:-57233}:7233"
+    depends_on:
+      shared-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "tctl --address shared-temporal:7233 namespace list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 20
+    restart: unless-stopped
+    networks: [shared-core]
+
+  shared-temporal-ui:
+    image: temporalio/ui:2.58.1
+    container_name: 7t-shared-temporal-ui
+    environment:
+      TEMPORAL_ADDRESS: shared-temporal:7233
+      TEMPORAL_DEFAULT_NAMESPACE: default
+      TEMPORAL_CSRF_COOKIE_INSECURE: "true"
+    ports:
+      - "${SHARED_TEMPORAL_UI_HOST:-127.0.0.1}:${SHARED_TEMPORAL_UI_PORT:-58234}:8080"
+    depends_on: [shared-temporal]
+    restart: unless-stopped
+    networks: [shared-core]
+
+networks:
+  shared-core:
+    name: 7t_shared_core
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: 7t_shared_postgres_data
+  redis_data:
+    name: 7t_shared_redis_data

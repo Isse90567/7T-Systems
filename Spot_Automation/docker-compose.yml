@@ -1,0 +1,57 @@
+name: spot-automation
+
+include:
+  - docker-compose.monitoring.yml
+
+services:
+  api:
+    restart: unless-stopped
+    build: { context: ./backend, dockerfile: Dockerfile }
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    environment:
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      CORE_SERVICES_URL: ${CORE_SERVICES_URL:-http://core-services:8100}
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [default, shared]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health\").read()'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    restart: unless-stopped
+    build: { context: ./backend, dockerfile: Dockerfile }
+    command: python -m app.infrastructure.temporal.worker
+    env_file: .env
+    environment:
+      CORE_SERVICES_URL: ${CORE_SERVICES_URL:-http://core-services:8100}
+    networks: [default, shared]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  frontend:
+    restart: unless-stopped
+    build: { context: ./frontend, dockerfile: Dockerfile }
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+      NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  default:
+  shared:
+    external: true
+    name: 7t_shared_core

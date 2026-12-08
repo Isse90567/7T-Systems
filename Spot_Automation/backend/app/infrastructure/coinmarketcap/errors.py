@@ -1,0 +1,2 @@
+class MarketDataProviderError(Exception):
+    pass
